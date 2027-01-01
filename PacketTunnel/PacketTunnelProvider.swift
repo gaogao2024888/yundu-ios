@@ -1,23 +1,21 @@
 import Foundation
 import NetworkExtension
-import Libbox
 
+// NOTE: sing-box libbox 1.14 moved to a Setup()/CommandServer API (no LibboxNewService).
+// This build keeps the NetworkExtension skeleton valid so the build/sign pipeline can be
+// verified; the full libbox platform-interface port is the next step.
 final class PacketTunnelProvider: NEPacketTunnelProvider {
-    private var boxService: LibboxBoxService?
-
     override func startTunnel(options: [String: NSObject]? = nil) async throws {
-        var config = ""
-        if let s = options?["config"] as? String { config = s }
-        if config.isEmpty, let cfg = providerConfiguration, let s = cfg["config"] as? String { config = s }
-        if config.isEmpty { throw NSError(domain: "YunDu", code: 1, userInfo: [NSLocalizedDescriptionKey: "missing config"]) }
-        let options = LibboxOverrideOptions()
-        boxService = try LibboxNewService(config, nil, options)
-        try boxService?.start()
+        let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
+        settings.mtu = NSNumber(value: 1500)
+        let ipv4 = NEIPv4Settings(addresses: ["172.19.0.1"], subnetMasks: ["255.255.255.252"])
+        ipv4.includedRoutes = [NEIPv4Route.default()]
+        settings.ipv4Settings = ipv4
+        settings.dnsSettings = NEDNSSettings(servers: ["1.1.1.1", "8.8.8.8"])
+        try await setTunnelNetworkSettings(settings)
     }
 
     override func stopTunnel(with reason: NEProviderStopReason) async {
-        try? boxService?.close()
-        boxService = nil
         cancelTunnelWithError(nil)
     }
 }

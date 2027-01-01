@@ -184,11 +184,12 @@ enum SubParser {
         guard let port = Int(hostport[hostport.index(after: hi)...]) else { return nil }
         if host.isEmpty || method.isEmpty || port == 0 { return nil }
         var out: [String: Any] = ["type": "shadowsocks", "server": host, "server_port": port, "method": method, "password": pwd]
-        if let q = URLComponents(string: "x://x?" + qs)?.queryItems.map({ ($0.name, $0.value ?? "") }),
-           let pl = q.first(where: { $0.0 == "plugin" })?.1, !pl.isEmpty {
-            let parts = pl.split(separator: ";").map(String.init)
-            out["plugin"] = parts[0]
-            if parts.count > 1 { out["plugin_opts"] = parts[1...].joined(separator: ";") }
+        if let items = URLComponents(string: "x://x?" + qs)?.queryItems {
+            if let pl = items.first(where: { $0.name == "plugin" })?.value, !pl.isEmpty {
+                let parts = pl.split(separator: ";").map(String.init)
+                out["plugin"] = parts[0]
+                if parts.count > 1 { out["plugin_opts"] = parts[1...].joined(separator: ";") }
+            }
         }
         return VNode.make(name: name.isEmpty ? host : name, type: "shadowsocks", out: out)
     }
