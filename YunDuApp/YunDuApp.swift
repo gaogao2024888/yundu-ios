@@ -1,8 +1,21 @@
 import SwiftUI
 import NetworkExtension
 
+struct SubSource: Codable, Identifiable, Hashable {
+    var id: String { url }
+    var name: String
+    var url: String
+}
+
+let builtInSources: [SubSource] = [
+    SubSource(name: "freefq/free", url: "https://raw.githubusercontent.com/freefq/free/master/v2"),
+    SubSource(name: "ermaozi/get_subscribe", url: "https://raw.githubusercontent.com/ermaozi/get_subscribe/main/subscribe/v2ray.txt"),
+    SubSource(name: "Pawdroid/Free-servers", url: "https://raw.githubusercontent.com/Pawdroid/Free-servers/main/sub")
+]
+
 final class AppModel: ObservableObject {
-    @Published var subURL: String = UserDefaults.standard.string(forKey: "subURL") ?? ""
+    @Published var sources: [SubSource] = builtInSources
+    @Published var current: SubSource = builtInSources[0]
     @Published var nodes: [VNode] = []
     @Published var selectedID: String? = nil
     @Published var status: String = "未连接"
@@ -12,6 +25,12 @@ final class AppModel: ObservableObject {
     private var manager: NEVPNManager { NEVPNManager.shared() }
 
     init() {
+        if let d = UserDefaults.standard.data(forKey: "sources"),
+           let s = try? JSONDecoder().decode([SubSource].self, from: d), !s.isEmpty {
+            sources = s
+        }
+        if let u = UserDefaults.standard.string(forKey: "currentURL"),
+           let s = sources.first(where: { $0.url == u }) { current = s }
         loadNodes()
         NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: nil, queue: .main) { [weak self] _ in
             guard let self = self else { return }
@@ -29,29 +48,26 @@ final class AppModel: ObservableObject {
 
     func loadNodes() {
         if let data = UserDefaults.standard.data(forKey: "nodes"),
-           let arr = try? JSONDecoder().decode([VNode].self, from: data) {
-            nodes = arr
-        }
-        if let s = UserDefaults.standard.string(forKey: "selected"), nodes.contains(where: { $0.id == s }) {
-            selectedID = s
-        }
+           let arr = try? JSONDecoder().decode([VNode].self, from: data) { nodes = arr }
+        if let s = UserDefaults.standard.string(forKey: "selected"), nodes.contains(where: { $0.id == s }) { selectedID = s }
     }
 
     func save() {
-        UserDefaults.standard.set(subURL, forKey: "subURL")
+        if let d = try? JSONEncoder().encode(sources) { UserDefaults.standard.set(d, forKey: "sources") }
+        UserDefaults.standard.set(current.url, forKey: "currentURL")
         if let d = try? JSONEncoder().encode(nodes) { UserDefaults.standard.set(d, forKey: "nodes") }
         UserDefaults.standard.set(selectedID, forKey: "selected")
     }
 
     func updateSubscription() {
-        let u = subURL.trimmed
-        guard let url = URL(string: u), url.scheme?.hasPrefix("http") == true else { status = "订阅链接无效"; return }
+        let urlStr = current.url.trimmed
+        guard let url = URL(string: urlStr) else { status = "订阅链接无效"; return }
         busy = true
         status = "更新订阅中…"
         URLSession.shared.dataTask(with: url) { data, _, err in
             DispatchQueue.main.async {
                 self.busy = false
-                guard let data = data, let text = String(data: data, encoding: .utf8) else {
+                guard let data = data, let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
                     self.status = "下载失败"; return
                 }
                 let ns = SubParser.parse(text)
@@ -99,47 +115,47 @@ final class AppModel: ObservableObject {
 
 struct ContentView: View {
     @StateObject var model = AppModel()
+    private let ink = Color(red: 0.17, green: 0.16, blue: 0.15)
+    private let seal = Color(red: 0.62, green: 0.23, blue: 0.19)
 
     var body: some View {
         ZStack {
             Color(red: 0.96, green: 0.94, blue: 0.90).ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
                     Text("渡")
-                        .font(.system(size: 26, weight: .bold, design: .serif))
-                        .foregroundColor(.white)
-                        .frame(width: 44, height: 44)
-                        .background(Color(red: 0.62, green: 0.23, blue: 0.19))
-                        .cornerRadius(8)
+                        .font(.system(size: 24, weight: .bold, design: .serif))
+                        .foregroundColor(.white).frame(width: 42, height: 42)
+                        .background(seal).cornerRadius(8)
                     VStack(alignment: .leading) {
-                        Text("云渡").font(.system(size: 26, weight: .bold, design: .serif))
-                            .foregroundColor(Color(red: 0.17, green: 0.16, blue: 0.15))
+                        Text("云渡").font(.system(size: 24, weight: .bold, design: .serif)).foregroundColor(ink)
                         Text("V L I N K  ·  静水流深，行稳致远").font(.caption)
                             .foregroundColor(Color(red: 0.54, green: 0.52, blue: 0.45))
                     }
                     Spacer()
-                }
-                .padding(.top, 8)
+                }.padding(.top, 6)
 
                 HStack {
-                    TextField("订阅链接 (http…)", text: $model.subURL)
-                        .textInputAutocapitalization(.never)
-                        .disableAutocorrection(true)
-                        .textFieldStyle(.roundedBorder)
-                    Button("更新订阅") { model.updateSubscription() }
-                        .disabled(model.busy)
+                    Menu {
+                        ForEach(model.sources) { s in
+                            Button(s.name) { model.current = s; model.save() }
+                        }
+                    } label: {
+                        HStack { Text(model.current.name).lineLimit(1); Image(systemName: "chevron.down") }
+                    }
+                    Spacer()
+                    Button("更新订阅") { model.updateSubscription() }.disabled(model.busy)
                 }
 
                 List(model.nodes) { n in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(n.name).lineLimit(1)
-                            Text("\(n.type) · \(n.server):\(n.port)")
-                                .font(.caption).foregroundColor(.secondary)
+                            Text("\(n.type) · \(n.server):\(n.port)").font(.caption).foregroundColor(.secondary)
                         }
                         Spacer()
                         if model.selectedID == n.id {
-                            Image(systemName: "checkmark").foregroundColor(Color(red: 0.62, green: 0.23, blue: 0.19))
+                            Image(systemName: "checkmark").foregroundColor(seal)
                         }
                     }
                     .contentShape(Rectangle())
@@ -156,8 +172,7 @@ struct ContentView: View {
                     Button(model.connected ? "断开" : "连接") {
                         if model.connected { model.disconnect() } else { model.connect() }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color(red: 0.62, green: 0.23, blue: 0.19))
+                    .buttonStyle(.borderedProminent).tint(seal)
                     Text(model.status).font(.footnote).foregroundColor(.secondary)
                     Spacer()
                     Text("\(model.nodes.count) 节点").font(.footnote).foregroundColor(.secondary)
@@ -165,15 +180,13 @@ struct ContentView: View {
             }
             .padding(16)
         }
-        .onAppear { model.loadNodes() }
+        .onAppear { model.loadNodes(); if model.nodes.isEmpty { model.updateSubscription() } }
     }
 }
 
 @main
 struct YunDuApp: App {
     var body: some Scene {
-        WindowGroup {
-            ContentView()
-        }
+        WindowGroup { ContentView() }
     }
 }
