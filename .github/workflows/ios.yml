@@ -1,0 +1,56 @@
+name: ios-build
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+
+      - name: Build Libbox.xcframework
+        run: |
+          set -e
+          git clone --depth 1 --branch v1.14.13 https://github.com/SagerNet/sing-box.git "$RUNNER_TEMP/sing-box"
+          export GOPATH="$RUNNER_TEMP/gopath"
+          export PATH="$PATH:$GOPATH/bin"
+          go install golang.org/x/mobile/cmd/gomobile@latest
+          go install golang.org/x/mobile/cmd/gobind@latest
+          cd "$RUNNER_TEMP/sing-box/experimental/libbox"
+          gomobile init
+          gomobile bind -v -target=ios -tags "with_quic,with_utls,with_clash_api,with_gvisor,with_wireguard,with_acme" \
+            -o "$GITHUB_WORKSPACE/Frameworks/Libbox.xcframework" .
+          ls -la "$GITHUB_WORKSPACE/Frameworks"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project YunDu.xcodeproj -scheme YunDu -configuration Release -sdk iphoneos \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            archive -archivePath build/YunDu.xcarchive | tail -50
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p build/Payload
+          cp -R build/YunDu.xcarchive/Products/Applications/YunDu.app build/Payload/
+          cd build && zip -r -q "$GITHUB_WORKSPACE/YunDu-unsigned.ipa" Payload
+          ls -la "$GITHUB_WORKSPACE/YunDu-unsigned.ipa"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YunDu-unsigned-ipa
+          path: YunDu-unsigned.ipa

@@ -1,0 +1,45 @@
+name: YunDu
+options:
+  bundleIdPrefix: com.yundu
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGN_IDENTITY: ""
+    CODE_SIGNING_REQUIRED: NO
+targets:
+  YunDu:
+    type: application
+    platform: iOS
+    sources:
+      - path: YunDuApp
+      - path: Shared
+    dependencies:
+      - target: PacketTunnel
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yundu.vlink
+        PRODUCT_NAME: YunDu
+        INFOPLIST_FILE: YunDuApp/Info.plist
+        CODE_SIGN_ENTITLEMENTS: YunDuApp/YunDu.entitlements
+  PacketTunnel:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: PacketTunnel
+      - path: Shared
+    dependencies:
+      - framework: Frameworks/Libbox.xcframework
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yundu.vlink.PacketTunnel
+        PRODUCT_NAME: PacketTunnel
+        INFOPLIST_FILE: PacketTunnel/Info.plist
+        CODE_SIGN_ENTITLEMENTS: PacketTunnel/PacketTunnel.entitlements
+        OTHER_LDFLAGS: "-framework Libbox"
